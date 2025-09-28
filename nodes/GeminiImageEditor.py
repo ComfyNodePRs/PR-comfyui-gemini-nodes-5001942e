@@ -44,15 +44,14 @@ class GeminiImageEditor:
             }
         }
 
-    RETURN_TYPES = ("IMAGE", "STRING", "STRING", "STRING")
-    RETURN_NAMES = ("image", "API Respond", "api_request", "api_response")
+    RETURN_TYPES = ("IMAGE", "STRING", "STRING", "STRING", "STRING")
+    RETURN_NAMES = ("image", "caption", "API Respond", "api_request", "api_response")
     FUNCTION = "generate_image"
     CATEGORY = "🤖 Gemini"
 
     def __init__(self):
         """Initialize logging system"""
         self.log_messages = []  # Global log message storage
-        self.min_size = 1024  # Minimum size for both width and height
         self.api_requests = []  # Store API requests for batch processing
         self.api_responses = []  # Store API responses for batch processing
 
@@ -79,30 +78,6 @@ class GeminiImageEditor:
             self.log_messages.append(message)
         return message
 
-    def _pad_image_to_minimum_size(self, pil_image):
-        """Pad image with white to ensure it's at least min_size x min_size while preserving aspect ratio"""
-        width, height = pil_image.size
-
-        # If already meets minimum size requirements, return unchanged
-        if width >= self.min_size and height >= self.min_size:
-            return pil_image
-
-        # Calculate new dimensions (preserve aspect ratio)
-        new_width = max(width, self.min_size)
-        new_height = max(height, self.min_size)
-
-        # Create new white canvas
-        new_image = Image.new('RGB', (new_width, new_height), color=(255, 255, 255))
-
-        # Calculate position to paste the original image (centered)
-        paste_x = (new_width - width) // 2
-        paste_y = (new_height - height) // 2
-
-        # Paste original image onto the white canvas
-        new_image.paste(pil_image, (paste_x, paste_y))
-
-        self._log(f"Padded image from {width}x{height} to {new_width}x{new_height} with white borders")
-        return new_image
 
     def _create_error_image(self, error_message="API Failed to return an image", width=1024, height=1024):
         """Create black image with error text"""
@@ -357,12 +332,9 @@ class GeminiImageEditor:
                         pil_image = pil_image.convert('RGB')
                         self._log(f"[Batch {batch_id}] Image converted to RGB mode")
 
-                    # Check if image needs padding to minimum size
+                    # Log image size
                     width, height = pil_image.size
-                    if width < self.min_size or height < self.min_size:
-                        self._log(
-                            f"[Batch {batch_id}] Image size {width}x{height} is smaller than minimum {self.min_size}x{self.min_size}, padding needed")
-                        pil_image = self._pad_image_to_minimum_size(pil_image)
+                    self._log(f"[Batch {batch_id}] Image size: {width}x{height}")
 
                     # Convert to ComfyUI format
                     img_array = np.array(pil_image).astype(np.float32) / 255.0
@@ -482,9 +454,9 @@ class GeminiImageEditor:
                 if batch_size > 1:
                     error_imgs = [error_img] * batch_size
                     batch_tensor = torch.cat(error_imgs, dim=0)
-                    return (batch_tensor, full_text, "{}", "{}")
+                    return (batch_tensor, "", full_text, "{}", "{}")
                 else:
-                    return (error_img, full_text, "{}", "{}")
+                    return (error_img, "", full_text, "{}", "{}")
 
             self._log(f"Starting batch generation of {batch_size} images")
 
@@ -543,17 +515,20 @@ class GeminiImageEditor:
                 self._log("Batch processing did not yield results")
                 error_imgs = [self._create_error_image("Batch processing failed")] * batch_size
                 batch_tensor = torch.cat(error_imgs, dim=0)
-                return (batch_tensor, "Batch processing failed", "{}", "{}")
+                return (batch_tensor, "", "Batch processing failed", "{}", "{}")
 
             # Process results
             all_tensors = []
             batch_texts = []
+            all_captions = []
 
             for img_tensor, text, batch_id in results:
                 # Always add tensor to list since we now always have a valid tensor
                 # (either real image or error image)
                 all_tensors.append(img_tensor)
                 batch_texts.append(f"## Batch {batch_id} Response\n{text}")
+                # Extract caption from text response
+                all_captions.append(text)
 
             # Combine all tensors into a batch
             if len(all_tensors) == 1:
@@ -568,8 +543,11 @@ class GeminiImageEditor:
             # Combine all texts
             all_response_text = "## Batch Processing Results\n" + "\n".join(self.log_messages) + "\n\n" + "\n\n".join(
                 batch_texts)
+            
+            # Combine captions (separated by newlines for batch)
+            combined_captions = "\n\n".join(all_captions) if all_captions else ""
 
-            return (batch_tensor, all_response_text, json.dumps(self.api_requests, indent=2) if self.api_requests else "{}", json.dumps(self.api_responses, indent=2) if self.api_responses else "{}")
+            return (batch_tensor, combined_captions, all_response_text, json.dumps(self.api_requests, indent=2) if self.api_requests else "{}", json.dumps(self.api_responses, indent=2) if self.api_responses else "{}")
 
         except Exception as e:
             error_message = f"Error during batch processing: {str(e)}"
@@ -582,4 +560,4 @@ class GeminiImageEditor:
 
             # Combine logs and error info
             full_text = "## Processing Log\n" + "\n".join(self.log_messages) + "\n\n## Error\n" + error_message
-            return (batch_tensor, full_text, json.dumps(self.api_requests, indent=2) if self.api_requests else "{}", json.dumps(self.api_responses, indent=2) if self.api_responses else "{}")
+            return (batch_tensor, "", full_text, json.dumps(self.api_requests, indent=2) if self.api_requests else "{}", json.dumps(self.api_responses, indent=2) if self.api_responses else "{}")

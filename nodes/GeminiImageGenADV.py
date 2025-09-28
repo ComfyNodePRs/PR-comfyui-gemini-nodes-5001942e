@@ -58,7 +58,6 @@ Each pair triggers an asynchronous API call. Results are batched.
 
     def __init__(self):
         self.log_messages = []
-        self.min_size = 1024 # Minimum size from Editor
         self.api_requests = []  # Store API requests
         self.api_responses = []  # Store API responses
         try:
@@ -80,18 +79,6 @@ Each pair triggers an asynchronous API call. Results are batched.
             self.log_messages.append(message)
         return message
 
-    def _pad_image_to_minimum_size(self, pil_image):
-        width, height = pil_image.size
-        if width >= self.min_size and height >= self.min_size:
-            return pil_image
-        new_width = max(width, self.min_size)
-        new_height = max(height, self.min_size)
-        new_image = Image.new('RGB', (new_width, new_height), color=(255, 255, 255)) # White padding from Editor
-        paste_x = (new_width - width) // 2
-        paste_y = (new_height - height) // 2
-        new_image.paste(pil_image, (paste_x, paste_y))
-        self._log(f"Padded image from {width}x{height} to {new_width}x{new_height} with white borders")
-        return new_image
 
     def _create_error_image(self, error_message="API Error", width=1024, height=1024): # Default size from Editor
         image = Image.new('RGB', (width, height), color=(0, 0, 0)) # Black error image from Editor
@@ -326,13 +313,8 @@ Each pair triggers an asynchronous API call. Results are batched.
                         pil_image = pil_image.convert('RGB')
                         self._log(f"[Call {call_id}] Image converted to RGB mode")
                     
-                    # Optional padding, if self.min_size is set appropriately (currently 1024 from Editor)
-                    # Consider if each image from ADV should be padded or if it's context-dependent
-                    # For now, let's assume padding is desired if min_size is met.
-                    if pil_image.width < self.min_size or pil_image.height < self.min_size:
-                         self._log(
-                             f"[Call {call_id}] Image size {pil_image.width}x{pil_image.height} is smaller than minimum {self.min_size}x{self.min_size}, padding needed")
-                         pil_image = self._pad_image_to_minimum_size(pil_image)
+                    # Log image size
+                    self._log(f"[Call {call_id}] Image size: {pil_image.width}x{pil_image.height}")
 
                     img_array = np.array(pil_image).astype(np.float32) / 255.0
                     image_tensor = torch.from_numpy(img_array).unsqueeze(0) # Batch dimension
