@@ -41,6 +41,7 @@ class GeminiImageEditor:
                 "image3": ("IMAGE",),
                 "image4": ("IMAGE",),
                 "api_version": (["auto", "v1", "v1beta", "v1alpha"], {"default": "auto"}),
+                "aspect_ratio": (["default", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"], {"default": "default"}),
             }
         }
 
@@ -165,7 +166,10 @@ class GeminiImageEditor:
                 "config": {
                     "temperature": gen_config.temperature if hasattr(gen_config, 'temperature') else None,
                     "seed": gen_config.seed if hasattr(gen_config, 'seed') else None,
-                    "response_modalities": gen_config.response_modalities if hasattr(gen_config, 'response_modalities') else None
+                    "response_modalities": gen_config.response_modalities if hasattr(gen_config, 'response_modalities') else None,
+                    "image_config": {
+                        "aspect_ratio": gen_config.image_config.aspect_ratio if hasattr(gen_config, 'image_config') and hasattr(gen_config.image_config, 'aspect_ratio') else None
+                    } if hasattr(gen_config, 'image_config') else None
                 }
             }
             
@@ -362,7 +366,7 @@ class GeminiImageEditor:
         return self._create_error_image(error_msg), response_text if response_text else error_msg
 
     def _generate_single_image_sync(self, prompt, api_key, model, temperature, max_retries,
-                                    batch_id, seed, reference_images, api_version=None):
+                                    batch_id, seed, reference_images, api_version=None, aspect_ratio="default"):
         """Generate a single image synchronously for batch processing"""
         try:
             # Handle None or invalid api_version
@@ -382,11 +386,18 @@ class GeminiImageEditor:
             self._log(f"[Batch {batch_id}] Using seed: {actual_seed}")
 
             # Configure generation parameters
-            gen_config = types.GenerateContentConfig(
-                temperature=temperature,
-                seed=actual_seed,
-                response_modalities=['Text', 'Image']
-            )
+            gen_config_params = {
+                "temperature": temperature,
+                "seed": actual_seed,
+                "response_modalities": ['Text', 'Image']
+            }
+
+            # Add image_config for aspect ratio
+            if aspect_ratio and aspect_ratio != "default":
+                gen_config_params["image_config"] = types.ImageConfig(aspect_ratio=aspect_ratio)
+                self._log(f"[Batch {batch_id}] Using aspect ratio: {aspect_ratio}")
+
+            gen_config = types.GenerateContentConfig(**gen_config_params)
 
             # Create content parts
             content_parts = []
@@ -426,7 +437,7 @@ class GeminiImageEditor:
             return self._create_error_image(error_msg), error_msg, batch_id
 
     def generate_image(self, prompt, api_key, model, temperature, max_retries=3, batch_size=1,
-                       seed=66666666, image1=None, image2=None, image3=None, image4=None, api_version=None):
+                       seed=66666666, image1=None, image2=None, image3=None, image4=None, api_version=None, aspect_ratio="default"):
         """Generate batch of images with parallel API calls"""
         # Reset log messages
         self.log_messages = []
@@ -494,7 +505,8 @@ class GeminiImageEditor:
                         batch_id=i + 1,
                         seed=batch_seed,
                         reference_images=reference_pil_images,
-                        api_version=api_version
+                        api_version=api_version,
+                        aspect_ratio=aspect_ratio
                     )
                     futures.append(future)
 

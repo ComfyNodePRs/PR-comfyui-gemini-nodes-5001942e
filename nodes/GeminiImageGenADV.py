@@ -43,6 +43,7 @@ class GeminiImageGenADV:
                 "seed": ("INT", {"default": 0, "min": 0, "max": 0x7fffffff}),  # INT32 max value
                 "retry_indefinitely": ("BOOLEAN", {"default": False}),
                 "api_version": (["auto", "v1", "v1beta", "v1alpha"], {"default": "auto"}),
+                "aspect_ratio": (["default", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"], {"default": "default"}),
                 # Subsequent image_i and prompt_i will be handled by **kwargs based on inputcount
             }
         }
@@ -156,7 +157,10 @@ Each pair triggers an asynchronous API call. Results are batched.
                 "config": {
                     "temperature": gen_config_obj.temperature if hasattr(gen_config_obj, 'temperature') else None,
                     "seed": gen_config_obj.seed if hasattr(gen_config_obj, 'seed') else None,
-                    "response_modalities": gen_config_obj.response_modalities if hasattr(gen_config_obj, 'response_modalities') else None
+                    "response_modalities": gen_config_obj.response_modalities if hasattr(gen_config_obj, 'response_modalities') else None,
+                    "image_config": {
+                        "aspect_ratio": gen_config_obj.image_config.aspect_ratio if hasattr(gen_config_obj, 'image_config') and hasattr(gen_config_obj.image_config, 'aspect_ratio') else None
+                    } if hasattr(gen_config_obj, 'image_config') else None
                 }
             }
             
@@ -341,7 +345,7 @@ Each pair triggers an asynchronous API call. Results are batched.
         
         return image_tensor, final_response_text
 
-    def _generate_single_image_sync(self, api_key, model_name_full, prompt_text, input_pil_images: Optional[List[Image.Image]], temperature, max_retries, retry_indefinitely, seed_val, call_id, api_version=None):
+    def _generate_single_image_sync(self, api_key, model_name_full, prompt_text, input_pil_images: Optional[List[Image.Image]], temperature, max_retries, retry_indefinitely, seed_val, call_id, api_version=None, aspect_ratio="default"):
         """Synchronous version of image generation"""
         try:
             # Handle None or invalid api_version
@@ -372,7 +376,12 @@ Each pair triggers an asynchronous API call. Results are batched.
             }
             if actual_seed != 0:
                  gen_config_params["seed"] = actual_seed
-            
+
+            # Add image_config for aspect ratio
+            if aspect_ratio and aspect_ratio != "default":
+                gen_config_params["image_config"] = types.ImageConfig(aspect_ratio=aspect_ratio)
+                self._log(f"[Call {call_id}] Using aspect ratio: {aspect_ratio}")
+
             gen_config_obj = types.GenerateContentConfig(**gen_config_params)
             
             if actual_seed != 0:
@@ -397,7 +406,7 @@ Each pair triggers an asynchronous API call. Results are batched.
             error_msg = f"Call {call_id} Error: {str(e)}"
             return self._create_error_image(error_msg), error_msg, call_id
 
-    def generate_images_advanced(self, inputcount, api_key, model, temperature, max_retries, prompt_1, image_1=None, seed=0, retry_indefinitely=False, api_version=None, **kwargs):
+    def generate_images_advanced(self, inputcount, api_key, model, temperature, max_retries, prompt_1, image_1=None, seed=0, retry_indefinitely=False, api_version=None, aspect_ratio="default", **kwargs):
         self.log_messages = []
         self.api_requests = []
         self.api_responses = []
@@ -447,7 +456,7 @@ Each pair triggers an asynchronous API call. Results are batched.
                 future = executor.submit(
                     self._generate_single_image_sync,
                     api_key, model, current_prompt, pil_images_for_this_slot,
-                    temperature, max_retries, retry_indefinitely, current_task_seed, task_call_id, api_version
+                    temperature, max_retries, retry_indefinitely, current_task_seed, task_call_id, api_version, aspect_ratio
                 )
                 futures.append(future)
                 pbar.update_absolute(slot_idx) # Update progress bar after task is added
